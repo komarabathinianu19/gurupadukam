@@ -28,7 +28,8 @@
           "backgroundColor": "#260000"
         }
       ],
-      "expo-video"
+      "expo-video",
+      "./plugins/withFirebaseBom"
     ],
     "extra": {
       "router": {
