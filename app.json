@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Gurupadukam",
+    "slug": "gurupadukam",
+    "scheme": "gurupadukam",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.gurupadukam.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-foreground.png",
+        "backgroundColor": "#FFF9F0"
+      },
+      "predictiveBackGestureEnabled": false,
+      "googleServicesFile": "./google-services.json"
+    },
+    "plugins": [
+      "expo-router",
+      "@react-native-firebase/app",
+      "@react-native-firebase/auth",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 200,
+          "backgroundColor": "#260000"
+        }
+      ],
+      "expo-video"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "0c010636-95ed-4efd-84e5-5672efe3ef44"
+      }
+    },
+    "owner": "anukomarabathini"
+  }
+}

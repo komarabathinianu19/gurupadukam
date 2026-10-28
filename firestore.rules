@@ -1,0 +1,122 @@
+rules_version = '2';
+
+// Gurupadukam Firestore rules.
+// Principles: deny by default; owners read/write only their own private docs; payment/account status and the
+// public listing are written ONLY by Cloud Functions (admin SDK bypasses these rules).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    // Admin console users carry the custom claim admin=true (functions/scripts/set-admin.mjs). Admins are read-only here;
+    // status changes go through the adminSetPurohitStatus Cloud Function.
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+    function docPath(col, id) { return /databases/$(database)/documents/$(col)/$(id); }
+    function str(v, min, max) { return v is string && v.size() >= min && v.size() <= max; }
+    function phoneOk(v) { return v is string && v.matches('^\\+91[6-9][0-9]{9}$'); }
+    // The stored phone number must be the one verified by OTP at login.
+    function verifiedPhone(v) { return phoneOk(v) && v == request.auth.token.phone_number; }
+    function listOk(v, min, max) { return v is list && v.size() >= min && v.size() <= max; }
+
+    // ---------- Devotee profile (private) ----------
+    function userFieldsOk(d) {
+      return str(d.name, 2, 80) && verifiedPhone(d.phone) && d.updatedAt == request.time;
+    }
+
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid)
+        && !exists(docPath('purohits', uid))
+        && request.resource.data.keys().hasOnly(['role', 'name', 'phone', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['role', 'name', 'phone', 'createdAt', 'updatedAt'])
+        && request.resource.data.role == 'user'
+        && request.resource.data.createdAt == request.time
+        && userFieldsOk(request.resource.data);
+      allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt'])
+        && userFieldsOk(request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---------- Purohit profile (PRIVATE: contains the verified phone number) ----------
+    function purohitFieldsOk(d) {
+      return str(d.name, 2, 80)
+        && verifiedPhone(d.phone)
+        && str(d.city, 1, 80)
+        && listOk(d.serviceLocations, 1, 20)
+        && listOk(d.languages, 1, 12)
+        && d.languages.hasOnly(['Telugu', 'Hindi', 'Tamil', 'Kannada', 'Malayalam', 'Marathi', 'Gujarati', 'Bengali', 'Odia', 'Punjabi', 'Sanskrit', 'English'])
+        && d.experienceYears is int && d.experienceYears >= 0 && d.experienceYears <= 70
+        && listOk(d.serviceIds, 1, 8)
+        && d.serviceIds.hasOnly(['ganesh-puja', 'satyanarayan-puja', 'griha-pravesh', 'wedding-rituals', 'rudrabhishekam', 'naming-ceremony', 'homam-havan', 'shraddha-rituals'])
+        && str(d.bio, 20, 600)
+        && d.pricing is map && d.pricing.size() >= 1 && d.pricing.size() <= 8
+        && d.updatedAt == request.time;
+    }
+
+    match /purohits/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      // Clients can only ever create an UNPAID, payment_required account.
+      allow create: if isOwner(uid)
+        && !exists(docPath('users', uid))
+        && request.resource.data.keys().hasOnly(['role', 'name', 'phone', 'city', 'serviceLocations', 'languages', 'experienceYears', 'serviceIds', 'bio', 'pricing', 'accountStatus', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['role', 'name', 'phone', 'city', 'serviceLocations', 'languages', 'experienceYears', 'serviceIds', 'bio', 'pricing', 'accountStatus', 'paymentStatus', 'createdAt', 'updatedAt'])
+        && request.resource.data.role == 'purohit'
+        && request.resource.data.accountStatus == 'payment_required'
+        && request.resource.data.paymentStatus == 'unpaid'
+        && request.resource.data.createdAt == request.time
+        && purohitFieldsOk(request.resource.data);
+      // Clients can edit profile fields only. accountStatus, paymentStatus and payment ids are untouchable.
+      allow update: if isOwner(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'city', 'serviceLocations', 'languages', 'experienceYears', 'serviceIds', 'bio', 'pricing', 'updatedAt'])
+        && purohitFieldsOk(request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---------- Public purohit listing (backend-written, no contact details) ----------
+    match /publicPurohits/{id} {
+      allow get, list: if true;
+      allow write: if false;
+    }
+
+    // ---------- Registration payments (backend-written; owner may read their own) ----------
+    match /registrationPayments/{orderId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+
+    // ---------- Bookings: only the customer and the assigned purohit ----------
+    match /bookings/{id} {
+      allow read: if isAdmin() || signedIn() && (resource.data.userId == request.auth.uid || resource.data.purohitId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && exists(docPath('users', request.auth.uid))
+        && exists(docPath('publicPurohits', request.resource.data.purohitId))
+        && request.resource.data.status == 'requested'
+        && request.resource.data.keys().hasOnly(['userId', 'purohitId', 'serviceId', 'dateISO', 'status', 'customerName', 'purohitName', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['userId', 'purohitId', 'serviceId', 'dateISO', 'status', 'createdAt', 'updatedAt'])
+        && request.resource.data.createdAt == request.time;
+      // Assigned purohit may confirm / complete / cancel; the customer may only cancel.
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && (
+          (resource.data.purohitId == request.auth.uid && request.resource.data.status in ['confirmed', 'completed', 'cancelled'])
+          || (resource.data.userId == request.auth.uid && request.resource.data.status == 'cancelled' && resource.data.status in ['requested', 'confirmed'])
+        );
+      allow delete: if false;
+    }
+
+    // ---------- Notifications: written by the backend; owner reads and marks as read ----------
+    match /notifications/{id} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow update: if signedIn() && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create, delete: if false;
+    }
+
+    // Everything else (webhookEvents, ...) is backend-only.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "667852371390",
+    "project_id": "gurupadukam-com-17527",
+    "storage_bucket": "gurupadukam-com-17527.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:667852371390:android:bc2c70e5372a4d4484b5ef",
+        "android_client_info": {
+          "package_name": "com.gurupadukam.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCccaX8u4qVfox-YGqTMfSbuq_GFQIcno4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
